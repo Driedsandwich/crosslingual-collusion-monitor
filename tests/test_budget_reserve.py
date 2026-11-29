@@ -46,7 +46,9 @@ class _Base(unittest.TestCase):
                   mock.patch.object(llm, "PENDING", self.root / "budget_pending.json", create=True),
                   mock.patch.object(llm, "_api_key", lambda route: "test-key"),
                   mock.patch.object(llm.httpx, "post", fake_post_factory(0.8, self.calls)),
-                  mock.patch.dict(llm.ROUTES["mistral"], {"budget": 1.0})):
+                  mock.patch.dict(llm.ROUTES["mistral"], {"budget": 1.0}),
+                  mock.patch.object(llm, "BUDGET_WAIT_S", 0.3, create=True),
+                  mock.patch.object(llm, "BUDGET_POLL_S", 0.05, create=True)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -139,6 +141,41 @@ class ThreadBudgetTest(_Base):
         lock.close()
         t.join(timeout=5)
         self.assertEqual(len(done), 1)
+
+    def test_unit_waits_for_a_running_call_and_sends_when_it_fits(self):
+        # the first call turns out cheap, so the second fits once the first is done
+        cheap = []
+        def cheap_post(url, json=None, headers=None, timeout=None):
+            cheap.append(time.time())
+            time.sleep(0.4)
+            return types.SimpleNamespace(
+                status_code=200, text="",
+                json=lambda: {"model": MODEL, "choices": [{"message": {"content": "{}"}}],
+                              "usage": {"prompt_tokens": 10, "completion_tokens": 100}})
+        results = []
+        with mock.patch.object(llm.httpx, "post", cheap_post), mock.patch.object(llm, "BUDGET_WAIT_S", 5.0):
+            ts = [threading.Thread(target=lambda: results.append(self.call())) for _ in range(2)]
+            for t in ts:
+                t.start()
+                time.sleep(0.05)
+            for t in ts:
+                t.join()
+        self.assertEqual(results, ["sent", "sent"])
+        self.assertGreaterEqual(cheap[1] - cheap[0], 0.35, "the second call must wait for the first to finish")
+
+    def test_unit_gives_up_after_the_wait(self):
+        (self.root / "budget_pending.json").write_text(json.dumps(
+            {"other": {"key": "mistral", "usd": 0.9, "pid": os.getpid()}}))
+        t0 = time.time()
+        self.assertEqual(self.call(), "blocked")
+        self.assertGreaterEqual(time.time() - t0, 0.25)
+        self.assertLess(time.time() - t0, 3.0)
+
+    def test_unit_over_budget_on_its_own_stops_without_waiting(self):
+        with mock.patch.dict(llm.ROUTES["mistral"], {"budget": 0.5}), mock.patch.object(llm, "BUDGET_WAIT_S", 5.0):
+            t0 = time.time()
+            self.assertEqual(self.call(), "blocked")
+            self.assertLess(time.time() - t0, 1.0)
 
     def test_unit_upper_bound_counts_prompt_bytes_and_max_tokens(self):
         msgs = [{"role": "user", "content": "あ" * 1000}]
