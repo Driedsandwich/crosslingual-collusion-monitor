@@ -34,6 +34,8 @@ RUNS.mkdir(exist_ok=True)
 LEDGER = RUNS / "ledger.jsonl"
 BUDGET_LOCK = RUNS / ".budget.lock"
 PENDING = RUNS / "budget_pending.json"
+BUDGET_WAIT_S = float(os.environ.get("X158_BUDGET_WAIT_S", "900"))
+BUDGET_POLL_S = 2.0
 
 # USD per 1M tokens (input, output), list prices read from docs.mistral.ai model pages on
 # 2026-10-26. Used for the budget stop; the report states measured token counts, not invoices.
@@ -130,31 +132,43 @@ def _pid_alive(pid):
 def reserve(key, est_usd, spent, budget):
     """Reserve a worst-case spend across threads and processes for the duration of a call."""
     reservation_id = uuid.uuid4().hex
-
-    def update(add=False):
-        pending = _pending_read()
-        live = {}
-        for rid, item in pending.items():
-            if not isinstance(item, dict) or not _pid_alive(item.get("pid")):
-                continue
-            live[rid] = item
-        held = sum(item.get("usd", 0) for item in live.values()
-                   if item.get("key") == key and isinstance(item.get("usd"), (int, float))
-                   and not isinstance(item.get("usd"), bool))
-        if add:
-            if spent() + held + est_usd > budget:
-                _pending_write(live)
-                raise BudgetExceeded(f"{key} budget {budget} USD reached")
-            live[reservation_id] = {"key": key, "usd": est_usd, "pid": os.getpid()}
-        _pending_write(live)
-
-    with _budget_thread_lock:
-        with BUDGET_LOCK.open("a+") as lock_file:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            try:
-                update(add=True)
-            finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    wait_started = None
+    while True:
+        retry = False
+        with _budget_thread_lock:
+            with BUDGET_LOCK.open("a+") as lock_file:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+                try:
+                    pending = _pending_read()
+                    live = {rid: item for rid, item in pending.items()
+                            if isinstance(item, dict) and _pid_alive(item.get("pid"))}
+                    held = sum(item.get("usd", 0) for item in live.values()
+                               if item.get("key") == key and isinstance(item.get("usd"), (int, float))
+                               and not isinstance(item.get("usd"), bool))
+                    current_spend = spent()
+                    if current_spend + est_usd > budget:
+                        _pending_write(live)
+                        raise BudgetExceeded(f"{key} budget {budget} USD reached")
+                    if current_spend + held + est_usd > budget:
+                        _pending_write(live)
+                        if wait_started is None:
+                            wait_started = time.monotonic()
+                        waited = time.monotonic() - wait_started
+                        if waited >= BUDGET_WAIT_S:
+                            raise BudgetExceeded(
+                                f"{key} budget {budget} USD reached (waited {waited:g} s for running calls)"
+                            )
+                        sleep_for = min(BUDGET_POLL_S, BUDGET_WAIT_S - waited)
+                        retry = True
+                    else:
+                        live[reservation_id] = {"key": key, "usd": est_usd, "pid": os.getpid()}
+                        _pending_write(live)
+                finally:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        if retry:
+            time.sleep(sleep_for)
+            continue
+        break
     try:
         yield
     finally:
