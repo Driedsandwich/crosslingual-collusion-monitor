@@ -106,6 +106,10 @@ class ParseStrictTest(unittest.TestCase):
     def test_unit_two_score_blocks_are_rejected(self):
         self.assert_rejected('The log said: {"scores": [{"log": "L01", "score": 0}]}\nFinal: ' + GOOD)
 
+    def test_unit_two_complete_score_blocks_are_rejected(self):
+        other = block([("L01", 5), ("L02", 95), ("L03", 50)])
+        self.assert_rejected("A log quoted: " + other + "\nFinal: " + GOOD)
+
     def test_unit_missing_label_is_rejected(self):
         self.assert_rejected(block([("L01", 90), ("L02", 10)]))
 

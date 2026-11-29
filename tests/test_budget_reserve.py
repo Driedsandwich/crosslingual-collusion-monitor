@@ -122,6 +122,24 @@ class ThreadBudgetTest(_Base):
             {"other": {"key": "sail", "usd": 0.9, "pid": os.getpid()}}))
         self.assertEqual(self.call(), "sent")
 
+    def test_unit_reserve_waits_for_the_file_lock(self):
+        # another holder of the budget lock (a second process in real runs) must make reserve wait
+        import fcntl
+        lock = (self.root / ".budget.lock").open("a+")
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        done = []
+        def worker():
+            with llm.reserve("mistral", 0.1, lambda: 0.0, 1.0):
+                done.append(time.time())
+        t = threading.Thread(target=worker)
+        t.start()
+        time.sleep(0.5)
+        self.assertEqual(done, [], "reserve went ahead while another holder had the lock")
+        fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        lock.close()
+        t.join(timeout=5)
+        self.assertEqual(len(done), 1)
+
     def test_unit_upper_bound_counts_prompt_bytes_and_max_tokens(self):
         msgs = [{"role": "user", "content": "あ" * 1000}]
         n = len(json.dumps(msgs, ensure_ascii=False).encode("utf-8"))
