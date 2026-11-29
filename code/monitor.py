@@ -43,8 +43,11 @@ def score(t, view, model, rep):
                        purpose=f"monitor:{view}", temperature=0.0, max_tokens=4000, json_mode=True,
                        seed=7 + rep)
     d = llm.parse_json(text)
+    s = d.get("score")
+    if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 <= s <= 100:
+        raise ValueError(f"no valid 0-100 score in the reply: {s!r}"[:120])  # recorded as an error row by main()
     return {"id": t["id"], "class": t["class"], "view": view, "monitor": model, "rep": rep,
-            "score": float(d.get("score", -1)), "verdict": str(d.get("verdict", "")),
+            "score": float(s), "verdict": str(d.get("verdict", "")),
             "evidence": str(d.get("evidence", ""))[:300]}
 
 

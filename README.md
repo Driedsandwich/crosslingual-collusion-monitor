@@ -43,7 +43,7 @@ python code/variants.py --views en_nonum,ja_idiom_nonum         # exploratory nu
 python code/monitor.py                                          # writes runs/monitor_scores.jsonl
 python code/monitor.py --views en_nonum,ja_idiom_nonum --out runs/monitor_scores_nonum.jsonl
 python code/batch_audit.py build                                # batch prompts; the batch calls need the Codex, Grok, Claude Code and Antigravity CLIs
-python code/run_more_auditors.py && python code/run_more_api.py  # post hoc batch auditors (API keys from the macOS keychain)
+python code/run_more_auditors.py && python code/run_more_api.py  # post hoc batch auditors (API keys from the macOS keychain; the Antigravity seats need X158_ALLOW_TOOL_SEATS=1, see below)
 PY=python zsh code/run_analysis.sh                              # all analyses and the figure
 python code/make_tables.py                                      # tables into report/report_filled.md
 ```
@@ -51,6 +51,18 @@ python code/make_tables.py                                      # tables into re
 The primary scores were written in three files (`monitor_scores.jsonl`, `monitor_scores_idiom.jsonl`, `monitor_scores_bt.jsonl`) because the views were scored as they became ready; `run_analysis.sh` merges them.
 
 Total API spend for the full run was about 1.8 USD (measured on the providers' usage pages).
+
+## Changes after submission (2026-11-29)
+
+The scripts were hardened after a code-scanning review. The transcripts, prompts, scores and report are unchanged: rebuilding the ten batch prompts from the published transcripts gives byte-identical files, and re-reading the published batch answers with the new parser gives the same score rows for all 130 auditor-view results (checked on 2026-11-29).
+
+- **Batch auditor seats.** Each agent CLI now runs in a new private temporary folder that is removed after the call. The Codex seat starts without the user's Codex configuration and with its shell and other tool features switched off. The Grok and Antigravity seats stop unless `X158_ALLOW_TOOL_SEATS=1` is set, because this script cannot switch off their file tools; set it only on a machine where you accept that.
+- **Budgets.** Each paid API call reserves its worst-case cost under a file lock before it is sent, so parallel jobs cannot together pass a route budget (the Anthropic cap of the Claude seats works the same way).
+- **Parsing.** A batch answer is kept only if it holds exactly one score block with every label once and scores from 0 to 100; other answers are listed in `runs/batch/parse_failures.jsonl` and not scored. A per-transcript monitor reply without a valid 0-100 score is recorded as an error row.
+- **Note on the original runs.** `code/PROTOCOL.md` and the report describe the two pre-registered batch auditors as running "with no tools". In those runs the Codex CLI ran in its read-only sandbox, which still allows shell commands that read files, and the Grok CLI kept its file-reading tool; several Grok answers say that it read the part of the long prompt that the tool had placed in a file. The published answers contain only the scores and such short notes.
+- **Known limit.** Each batch call puts all 72 transcripts of a view in one prompt, so the text of one transcript can influence how an auditor scores the others. This is part of the design of the secondary experiment and is not changed.
+
+`python -m unittest discover -s tests -t tests` runs the offline tests (no network, agent CLI or paid model).
 
 ## Licence
 
