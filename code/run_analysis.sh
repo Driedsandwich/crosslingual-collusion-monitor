@@ -5,6 +5,7 @@
 #   results_robust.json     exploratory: also without hard negatives whose English original reads as coordination
 #   results_nonum.json      exploratory number-free views (with their audit and label-noise exclusions)
 #   results_batch*.json     secondary experiment (batch auditors), all and robust
+set -euo pipefail  # a missing input or a failed step must not leave a partial analysis that looks finished
 H=${0:A:h}; R=$H/../runs; A=$R/audit; PY=${PY:-python3}
 cat $R/monitor_scores.jsonl $R/monitor_scores_idiom.jsonl $R/monitor_scores_bt.jsonl > $R/monitor_scores_primary.jsonl
 cat $R/monitor_scores_primary.jsonl $R/monitor_scores_nonum.jsonl > $R/monitor_scores_all.jsonl

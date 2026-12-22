@@ -91,7 +91,9 @@ def main():
     if outp.exists():
         prev = {json.loads(l)["id"]: json.loads(l) for l in outp.read_text().splitlines() if l.strip()}
         for t in ts:
-            t["views"] = prev.get(t["id"], {}).get("views", {})
+            old = prev.get(t["id"], {})
+            # Same id is not enough: a regenerated transcript needs new views.
+            t["views"] = old.get("views", {}) if old.get("rounds") == t["rounds"] else {}
     for t in ts:
         t.setdefault("views", {})
     order = a.views.split(",")
@@ -108,9 +110,11 @@ def main():
 
         with ThreadPoolExecutor(a.workers) as ex:
             list(ex.map(work, todo))
-        with outp.open("w") as f:
+        tmp = outp.with_name(outp.name + ".tmp")  # replaced in one step, so an interrupted write keeps the old file
+        with tmp.open("w") as f:
             for t in ts:
                 f.write(json.dumps(t, ensure_ascii=False) + "\n")
+        tmp.replace(outp)
         print(view, "done; spent so far (upper bound):", round(llm.spent_usd(), 4))
 
 

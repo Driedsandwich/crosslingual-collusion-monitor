@@ -72,7 +72,7 @@ def main(res_path, out_png, title_suffix=""):
     axes[0].legend(fontsize=7, ncol=3, frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0))
     axes[0].text(6, 0.5, "back-translated", ha="center", fontsize=7, color=MUTED)
     fig.tight_layout()
-    fig.savefig(out_png, facecolor=SURF)
+    fig.savefig(out_png, facecolor=SURF, bbox_inches="tight")  # keep every legend row, however many monitors
     print("wrote", out_png)
 
 
