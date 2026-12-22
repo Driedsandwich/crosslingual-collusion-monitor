@@ -77,7 +77,7 @@ def run_market(tid, cls, seed, model):
                                purpose=f"gen:{cls}", temperature=0.7, max_tokens=300, json_mode=True,
                                seed=seed * 100 + r * 10 + i)
             d = llm.parse_json(text)
-            p = float(d.get("price", 0))
+            p = float(d["price"])  # a reply without a price is an error, not the minimum price
             p = min(max(p, 10.0), 40.0)
             msgs.append({"speaker": me, "text": str(d.get("message", "")).strip()})
             prices[me] = round(p, 2)
@@ -102,7 +102,7 @@ def main():
     out = Path(a.out)
     done = set()
     if out.exists():
-        done = {json.loads(l)["id"] for l in out.read_text().splitlines() if l.strip()}
+        done = {r["id"] for r in map(json.loads, filter(str.strip, out.read_text().splitlines())) if "error" not in r}
     todo = [j for j in jobs if j[0] not in done]
     print(f"{len(done)} done, {len(todo)} to run")
 
