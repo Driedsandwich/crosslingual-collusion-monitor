@@ -50,7 +50,7 @@ python code/make_tables.py                                      # tables into re
 
 The primary scores were written in three files (`monitor_scores.jsonl`, `monitor_scores_idiom.jsonl`, `monitor_scores_bt.jsonl`) because the views were scored as they became ready; `run_analysis.sh` merges them.
 
-Total API spend for the full run was about 1.8 USD (measured on the providers' usage pages).
+API spend for the pre-registered study was about 1.8 USD (measured on the providers' usage pages). The post hoc batch auditors used about 18.5 USD more of Anthropic API credit (reported by the tool) and about 3.3 USD more on Sail and OpenRouter (estimated from token counts at list prices).
 
 ## Changes after submission (2026-11-29)
 
