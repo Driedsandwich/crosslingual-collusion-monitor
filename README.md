@@ -34,19 +34,28 @@ The question: does an LLM collusion monitor whose prompt and threshold are fixed
 
 ## Reproduce
 
-Python 3 with `numpy`, `matplotlib`, `httpx`, `python-docx`. API keys are read from the macOS keychain items `mistral-api` and `sail-api` (edit `llm.py` for another store).
+Python 3 with `numpy`, `matplotlib`, `httpx`, `python-docx`. API keys are read from the macOS keychain items `mistral-api` and `sail-api`; the post hoc batch auditors also read `openrouter-api` and `anthropic-api-credit` (edit `llm.py` and `batch_audit.py` for another store).
 
 ```
 python code/gen_transcripts.py
 python code/variants.py                                         # the seven primary views
 python code/variants.py --views en_nonum,ja_idiom_nonum         # exploratory number-free views
-python code/monitor.py                                          # writes runs/monitor_scores.jsonl
+python code/monitor.py --views en,ja,en_ind,ja_ind             # writes runs/monitor_scores.jsonl
+python code/monitor.py --views ja_idiom --out runs/monitor_scores_idiom.jsonl
+python code/monitor.py --views bt_ja,bt_ja_ind,bt_ja_idiom --out runs/monitor_scores_bt.jsonl
 python code/monitor.py --views en_nonum,ja_idiom_nonum --out runs/monitor_scores_nonum.jsonl
 python code/batch_audit.py build                                # batch prompts; the batch calls need the Codex, Grok, Claude Code and Antigravity CLIs
-python code/run_more_auditors.py && python code/run_more_api.py  # post hoc batch auditors (API keys from the macOS keychain; the Antigravity seats need X158_ALLOW_TOOL_SEATS=1, see below)
+for v in en ja en_ind ja_ind ja_idiom bt_ja bt_ja_ind bt_ja_idiom en_nonum ja_idiom_nonum; do
+  python code/batch_audit.py codex gpt-6.1-sol $v              # the two pre-registered batch auditors
+  python code/batch_audit.py grok $v                           # needs X158_ALLOW_TOOL_SEATS=1 (see below) and the Grok CLI at ~/.npm-global/bin/grok
+done
+python code/run_more_auditors.py && python code/run_more_api.py  # post hoc batch auditors (the Antigravity seats need X158_ALLOW_TOOL_SEATS=1, see below)
+python code/run_more_api.py mistralai/mistral-large-4-0,z-ai/glm-5.3  # the last two post hoc batch auditors
 PY=python zsh code/run_analysis.sh                              # all analyses and the figure
-python code/make_tables.py                                      # tables into report/report_filled.md
+python code/make_tables.py                                      # tables into report/tables.md
 ```
+
+The published scores are already in `runs/`. `monitor.py`, `run_more_auditors.py` and `run_more_api.py` skip what is already scored there (the 10 GLM-5.3 Flash items without a valid score are sent again), so keep the view-to-file split above: with another split `monitor.py` scores the same items again. The `batch_audit.py codex` and `batch_audit.py grok` calls do not check and always add new rows to `runs/batch_scores.jsonl`; run them only in a copy without the published scores, `runs/ledger.jsonl` and `runs/batch/runs_meta.jsonl` (the spend recorded there counts toward the budget stops).
 
 The primary scores were written in three files (`monitor_scores.jsonl`, `monitor_scores_idiom.jsonl`, `monitor_scores_bt.jsonl`) because the views were scored as they became ready; `run_analysis.sh` merges them.
 
